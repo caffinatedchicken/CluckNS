@@ -23,7 +23,7 @@ import (
 )
 
 var (
-	listen    = flag.String("listen", "127.0.0.1:5353", "address to listen on (loopback only)")
+	listen    = flag.String("listen", "127.0.0.1:5454", "address to listen on (loopback only; 5353 is taken by Windows mDNS)")
 	upstream  = flag.String("doh", "https://dns.quad9.net/dns-query", "DoH upstream URL")
 	bootstrap = flag.String("ip", "9.9.9.9:443", "IP:port of the DoH server, so its own name is never looked up in plain DNS")
 	lists     = flag.String("list", "", "comma-separated block list files (domains, hosts or ||domain^ format)")
@@ -55,7 +55,8 @@ func main() {
 		log.Fatal(err)
 	}
 	fmt.Printf("CluckNS preview listening on %s → %s (via %s), %d blocked names\n", *listen, *upstream, *bootstrap, len(bl))
-	fmt.Println("Try:  nslookup -port=5353 example.com 127.0.0.1")
+	_, port, _ := net.SplitHostPort(*listen)
+	fmt.Printf("Try:  nslookup -timeout=10 -port=%s dr.dk 127.0.0.1\n", port)
 	go func() {
 		for range time.Tick(30 * time.Second) {
 			fmt.Printf("queries %d · blocked %d · upstream failures %d\n", queries.Load(), blocked.Load(), failed.Load())
@@ -65,7 +66,13 @@ func main() {
 	for {
 		n, addr, err := pc.ReadFrom(buf)
 		if err != nil {
+			if *verbose {
+				fmt.Println("read error:", err)
+			}
 			continue
+		}
+		if *verbose {
+			fmt.Printf("packet %d bytes from %s\n", n, addr)
 		}
 		q := append([]byte(nil), buf[:n]...)
 		go func() {
@@ -79,7 +86,10 @@ func main() {
 func handle(c *http.Client, bl blockList, q []byte) []byte {
 	name, ok := qname(q)
 	if !ok {
-		return nil // not a DNS query we understand: drop
+		if *verbose {
+			fmt.Printf("not understood (% x …)\n", q[:min(len(q), 16)])
+		}
+		return reply(q, 1) // FORMERR instead of silence
 	}
 	queries.Add(1)
 	if bl.blocks(name) {
