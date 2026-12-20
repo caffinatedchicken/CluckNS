@@ -89,6 +89,9 @@ func handle(c *http.Client, bl blockList, q []byte) []byte {
 		if *verbose {
 			fmt.Printf("not understood (% x …)\n", q[:min(len(q), 16)])
 		}
+		if len(q) < 12 {
+			return nil // too short to answer at all
+		}
 		return reply(q, 1) // FORMERR instead of silence
 	}
 	queries.Add(1)
